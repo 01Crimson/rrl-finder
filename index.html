@@ -126,7 +126,7 @@ dialog{border:1px solid var(--line);border-radius:18px;padding:clamp(18px,4vw,32
  <div class="f3"><div><label for="e-year">Year</label><input id="e-year"></div><div><label for="e-volume">Volume</label><input id="e-volume"></div><div><label for="e-issue">Issue</label><input id="e-issue"></div><div><label for="e-pages">Pages</label><input id="e-pages"></div></div>
  <div class="f3"><div><label for="e-doi">DOI</label><input id="e-doi"></div><div><label for="e-url">Link</label><input id="e-url"></div><div><label for="e-scope">Origin</label><select id="e-scope"><option value="local">Local</option><option value="foreign">Foreign</option><option value="unknown">Not known</option></select></div></div>
  <div class="row"><button class="go">Save details</button><button type="button" id="editx">Cancel</button></div></form></dialog>
-<dialog id="dcfg" aria-labelledby="dch"><h3 id="dch">Settings</h3><p class="small">Web version 1.3</p><form class="f" id="fcfg">
+<dialog id="dcfg" aria-labelledby="dch"><h3 id="dch">Settings</h3><p class="small">Web version 1.3.1</p><form class="f" id="fcfg">
  <div><label for="c-alex">OpenAlex key (free, for more searches a day)</label><input id="c-alex" type="password" autocomplete="off"><p class="small">Get one at <a href="https://openalex.org/settings/api" target="_blank" rel="noopener">openalex.org/settings/api</a>. Without a key you get a small daily allowance.</p></div>
  <h3>Writing AI (optional)</h3><p class="small" id="aistat" role="status"></p>
  <div class="f" id="aioff"><button type="button" class="go" id="aione">Connect with one tap</button><p class="small">Uses OpenRouter, a service with free AI models. Sign in or make a free account, allow RRL Finder, and you are done.</p>
@@ -138,7 +138,7 @@ dialog{border:1px solid var(--line);border-radius:18px;padding:clamp(18px,4vw,32
 </div></details>
  <p class="small err" id="cerr" role="alert"></p><div class="row"><button class="go">Save settings</button><button type="button" id="cfgx">Close</button></div>
  <h3>This study</h3><div><button type="button" id="del">Delete this study</button></div>
- <h3>Backup</h3><p class="small"><span id="bnote">Studies are kept only in this browser, on this device. Clearing your browsing data deletes them, and private windows forget them when closed, so save a backup.</span> You can restore a backup from the Android app here too.</p><div class="row"><button type="button" id="bout">Save backup</button><button type="button" id="bin">Restore backup</button><input id="bfile" type="file" hidden></div><h3>About the developer</h3><div class="dev"><span aria-hidden="true">G</span><p><b>Gelo</b><br>Student and aspiring app developer. Gelo created RRL Finder to help students and researchers find related literature.</p></div><div class="reach"><a href="mailto:abendanoangelo3@gmail.com"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 6 7.5-6"/></svg><span><small>Email</small>abendanoangelo3@gmail.com</span></a></div><p class="small">RRL Finder web version 1.3</p></form></dialog>
+ <h3>Backup</h3><p class="small"><span id="bnote">Studies are kept only in this browser, on this device. Clearing your browsing data deletes them, and private windows forget them when closed, so save a backup.</span> You can restore a backup from the Android app here too.</p><div class="row"><button type="button" id="bout">Save backup</button><button type="button" id="bin">Restore backup</button><input id="bfile" type="file" hidden></div><h3>About the developer</h3><div class="dev"><span aria-hidden="true">G</span><p><b>Gelo</b><br>Student and aspiring app developer. Gelo created RRL Finder to help students and researchers find related literature.</p></div><div class="reach"><a href="mailto:abendanoangelo3@gmail.com"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 6 7.5-6"/></svg><span><small>Email</small>abendanoangelo3@gmail.com</span></a></div><p class="small">RRL Finder web version 1.3.1</p></form></dialog>
 <dialog id="dai" aria-labelledby="daih"><h3 id="daih">Connect Gemini</h3>
  <ol class="steps"><li><p id="ai1"></p><a class="btn" id="aigo" target="_blank" rel="noopener"></a></li><li><p id="ai2"></p></li><li><p>Come back here and press this button.</p><button type="button" class="go" id="aipaste">Paste and connect</button></li></ol>
  <div id="aihand" hidden><label for="aikey">Paste it here</label><input id="aikey" type="password" autocomplete="off"></div>
@@ -260,7 +260,8 @@ dialog .small,dialog small{color:color-mix(in srgb,var(--soft) 78%,var(--ink))!i
 </style>
 <script src="account.js"></script><script src="engine.js"></script><script src="cite.js"></script><script src="summary.js"></script>
 <script>
-{
+// Kept inside a function so names here (such as open) never replace the browser's own.
+(()=>{
 const $=i=>document.getElementById(i), esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7), Y=new Date().getFullYear();
 const blank=()=>({id:uid(),topic:'',aim:'',from:Y-5,to:Y,mix:'both',land:'PH',num:'6',style:'apa',lang:'English',kind:'each',len:'medium',n:0,papers:[],drafts:[],updated:0});
@@ -642,6 +643,6 @@ window.saveNow=()=>{if(touched)flush()};
 window.goBack=()=>{const d=topSheet();if(d){shut(d);return true}if(document.querySelector('dialog[open]'))return true;if(view!=='find'){go('find');return true}return false};
 window.setInsets=(t,b)=>{const r=document.documentElement.style;r.setProperty('--st',t+'px');r.setProperty('--sb',b+'px')};try{const[a,b]=Phone.insets().split(',');setInsets(a,b)}catch{}
 (async()=>{me=await api('me');try{all=(await api('studies')).studies.filter(p=>p.id&&p.papers).map(p=>Object.assign(blank(),p))}catch{say('Your studies could not be loaded.')}open(all[0]||blank());show(P.papers.length?'papers':'find');history.replaceState({v:view},'');aiFace();startAccount();dispatchEvent(new Event('rrl-ready'))})();
-}
+})();
 </script>
 </body></html>

@@ -16,7 +16,7 @@ const Account = (() => {
     'auth/popup-closed-by-user': '', 'auth/cancelled-popup-request': '', 'auth/user-disabled': 'This account has been turned off.', 'auth/requires-recent-login': 'Log out, log in again, then delete the account.',
     'auth/unauthorized-domain': 'Google login is not set up for this web address yet. The site owner needs to add it to Firebase.', 'auth/operation-not-allowed': 'This way of logging in is not turned on yet. The site owner needs to turn it on in Firebase.', 'auth/configuration-not-found': 'Login is not turned on yet. The site owner needs to turn it on in Firebase.'
   };
-  const why = e => e?.code in MSG ? MSG[e.code] : e?.m || 'That did not work. Please try again.';
+  const why = e => e?.code in MSG ? MSG[e.code] : e?.m || 'That did not work. Please try again.' + (e?.code ? ' (' + e.code + ')' : '');
 
   async function load() {
     if (lib) return lib;
