@@ -1,0 +1,3 @@
+Paste the firebaseConfig code from your Firebase project below this line, then save.
+(Login stays hidden until you do. This code is meant to be public, so it is safe here.)
+

@@ -1,0 +1,24 @@
+RRL FINDER, WEB VERSION
+
+TRY IT NOW
+Unzip the folder and double-click index.html. No XAMPP or PHP is needed.
+
+PUT IT ONLINE FREE, EASIEST WAY (NETLIFY)
+1. Unzip the file on your computer.
+2. Open https://app.netlify.com/drop and drag the whole rrl-finder-web folder onto the page.
+3. Sign up or log in to keep the site. Then change its name in the site settings.
+
+PUT IT ONLINE FREE WITH GITHUB PAGES
+1. Create a public repository on github.com.
+2. Upload everything INSIDE the rrl-finder-web folder, so index.html is at the top level.
+3. Open Settings > Pages, choose "Deploy from a branch", pick main and / (root), then Save.
+
+UPDATE IT LATER
+Upload the new files over the old ones. Visitors keep their studies as long as the address stays
+the same, because studies are saved in each visitor's own browser for that address.
+
+LOGIN
+See LOGIN-SETUP.txt. Do not replace firebase-config.txt when you update, or login will switch off.
+
+NEVER put your own Gemini or OpenAlex key inside these files. Anyone can read a website's files.
+Each person adds their own key in Settings.

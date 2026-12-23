@@ -1,0 +1,33 @@
+TURN ON LOGIN (FREE, NO PAYMENT CARD)
+
+1. PROJECT   Open https://console.firebase.google.com and create a project, for example rrl-finder.
+             You can turn off Google Analytics and Gemini. Stay on the free Spark plan.
+2. LOGIN     Open Authentication, press Get started, then in Sign-in method turn on:
+             - Google (choose your support email, then Save)
+             - Email/Password (only the first switch, then Save)
+3. ADDRESS   In Authentication > Settings > Authorized domains, add:  01crimson.github.io
+             Add any new address (such as your .com) here too.
+4. DATABASE  Open Firestore, press Create database, Standard edition if asked, a location near
+             your users (for example asia-southeast1), and PRODUCTION mode.
+5. RULES     In Firestore > Rules, delete what is there, paste everything from firebase-rules.txt,
+             then press Publish. Without this, nobody can save.
+6. CODE      In Project settings > General > Your apps, press the web icon </>, type a nickname,
+             and Register app. Copy the firebaseConfig code it shows.
+7. PASTE     On GitHub, open firebase-config.txt, press the pencil, paste the code at the bottom,
+             then Commit changes. Login starts working in a few minutes.
+
+The firebaseConfig code is meant to be public. The rules in step 5 are what protect people's studies.
+NEVER upload a "service account" or "private key" file, and never publish your Gemini key.
+
+WHEN YOU UPDATE THE SITE LATER, do not replace firebase-config.txt, or login will switch off.
+
+GOOGLE LOGIN IN THE ANDROID APP (email login already works after step 7)
+A. In Firebase, Project settings > Your apps > Add app > Android.
+   Package name:  ph.rrlfinder.app
+   SHA-1:         2F:BA:7D:1C:83:48:37:F7:E5:C2:D5:F0:48:EE:A3:67:2F:E2:8D:87
+   Register the app and skip the remaining steps on that screen.
+B. Open https://console.cloud.google.com/auth/clients and choose the same project. Open the Android client,
+   turn on the custom URI scheme under Advanced settings, Save, and copy its Client ID.
+C. On GitHub, add this line at the end of firebase-config.txt, with your own Client ID:
+   androidClientId: "PASTE-THE-CLIENT-ID-HERE"
+Changes can take from a few minutes to a few hours to start working.
