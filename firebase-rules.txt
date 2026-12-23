@@ -25,10 +25,11 @@ service cloud.firestore {
       allow write: if owner();
     }
 
-    // How much each person has used. People can only count up. Only the owner can add more.
+    // How much each person has used. It starts only after they confirm their email. People can only count up. Only the owner can add more.
     match /plans/{uid} {
       allow read: if owner() || own(uid);
       allow create: if owner() || (own(uid) && limited()
+        && request.auth.token.email_verified == true
         && request.resource.data.keys().hasOnly(['used', 'extra', 'slots', 'until', 'ids', 'at'])
         && (request.resource.data.used == 0 || request.resource.data.used == 1)
         && request.resource.data.extra == 0

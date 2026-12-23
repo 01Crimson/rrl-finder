@@ -9,7 +9,7 @@ const Account = (() => {
   let status = '';
   const tell = s => { status = s; ui?.status(); };
   const MSG = {
-    'auth/invalid-credential': 'That email or password is not right. If you signed up with Google, use Continue with Google.', 'auth/wrong-password': 'That email or password is not right.', 'auth/user-not-found': 'That email or password is not right.',
+    'auth/user-token-expired': 'Log in again, then try this once more.', 'auth/invalid-credential': 'That email or password is not right. If you signed up with Google, use Continue with Google.', 'auth/wrong-password': 'That email or password is not right.', 'auth/user-not-found': 'That email or password is not right.',
     'auth/email-already-in-use': 'That email already has an account. Log in instead.', 'auth/invalid-email': 'Check the email address.', 'auth/missing-email': 'Enter your email address first.',
     'auth/weak-password': 'Use a longer password.', 'auth/password-does-not-meet-requirements': 'Use a stronger password.', 'auth/too-many-requests': 'Too many tries. Wait a few minutes, then try again.',
     'auth/network-request-failed': 'No connection. Check your internet and try again.', 'auth/popup-blocked': 'Your browser blocked the Google window. Allow pop-ups for this site, then try again.',
@@ -71,6 +71,7 @@ const Account = (() => {
     if (!a) return; clearTimeout(timer);
     try {
       await load(); if (!user || !a || user.uid !== a.uid) return;
+      if (!a.ok) return tell('Confirm your email to start saving to your account.');
       if (ui.busy()) return soon(4000);
       tell('Saving\u2026'); const uid = a.uid, list = await lib.pull(uid, a.at ? a.at - 10000 : 0);
       await ui.flush(); if (a?.uid !== uid) return; if (ui.busy()) return soon(4000);
@@ -113,8 +114,10 @@ const Account = (() => {
     load, mark, sync, why, pending,
     get on() { return !!cfg; }, get canGoogle() { return !ui.google || !!cfg?.androidClientId; }, get me() { return a; }, get live() { return !!user && !!a; }, get status() { return status; },
     google: async () => { const l = await load(); if (ui.google) await l.token(await ui.google(cfg.androidClientId)); else await l.google(); }, token: async t => { await (await load()).token(t); }, login: async (e, p) => { await (await load()).login(e, p); }, reset: async e => { await (await load()).reset(e); },
-    create: async (n, e, p) => { const u = await (await load()).create(n, e, p); if (a && u) { a.name = u.name; keep(); ui.changed(null); } },
+    create: async (n, e, p) => { const u = await (await load()).create(n, e, p); if (a && u) { a.name = u.name; keep(); ui.changed(null); } return u; },
+    confirm: async () => { await (await load()).confirm(); }, check: async () => (await load()).check(),
     async leave() { // save first, then take the studies off this browser
+      if (user && !a.ok) { await ui.flush(); await lib.out(); status = ''; setAside(); ui.emptied(); return; } // nothing is saved online yet, so keep it here for them
       if (user) { await ui.flush(); if (running) await running.catch(() => {}); await sync().catch(() => { throw { m: 'Your latest changes are not in your account yet. Connect to the internet, then log out again.' }; }); if (Object.keys(a.dirty).some(id => !a.over?.includes(id)) || ui.busy()) throw { m: status || 'Your latest changes are still being saved. Try again in a moment.' }; await lib.out(); if (a.over?.length) aside(); clear(); }
       else { setAside(); ui.emptied(); }
     },

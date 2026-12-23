@@ -32,10 +32,12 @@ const Plan = (() => {
   return {
     init(f) { changed = f; }, settings, load, left, limit, month, isOwner, OWNER, get on() { return on(); }, get set() { return set; }, get mine() { return mine(); },
     async refresh() { await settings(); if (on() && me()) await load().catch(() => {}); changed(); },
-    // Before a search: 'ok', 'login', 'buy' or 'offline'.
+    // Before a search: 'ok', 'login', 'verify', 'buy' or 'offline'.
     async ask() {
       await settings(300000); if (!on()) return 'ok';
       if (!me()) return 'login';
+      try { await Account.load(); } catch { return 'offline'; }
+      if (Account.live && !me().ok) return 'verify';
       try { await load(true); } catch { return 'offline'; }
       if (!Account.live) return 'login';
       if (month()) return 'ok';
