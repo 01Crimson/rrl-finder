@@ -19,3 +19,4 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 const analytics = getAnalytics(app);
+androidClientId: "920202266267-2b7qqdg0h0m31c0mma1s0768t9dpnror.apps.googleusercontent.com"
