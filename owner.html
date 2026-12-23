@@ -1,0 +1,50 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Owner page - RRL Finder</title>
+<link rel="icon" href="logo-64.png"><script>try{if(JSON.parse(localStorage.getItem('rrl-finder:theme'))==='dark')document.documentElement.dataset.theme='dark'}catch{}</script>
+<style>
+@font-face{font-family:'Instrument Sans';src:url(sans.woff2) format('woff2');font-weight:400 700;font-display:swap}
+:root{color-scheme:light;--bg:#fff;--ink:#111318;--soft:#5a606b;--line:#1113181f;--tint:#f4f5f7;--link:#1747d6;--ok:#17653a;--err:#b3261e}:root[data-theme=dark]{color-scheme:dark;--bg:#0b0c0f;--ink:#f2f4f8;--soft:#a9afbb;--line:#ffffff24;--tint:#191b21;--link:#8fb0ff;--ok:#7fd6a0;--err:#ff9d94}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 'Instrument Sans',system-ui,sans-serif;padding:clamp(20px,4vw,48px) max(5vw,16px)}main{max-width:720px;margin:auto}
+h1{font-size:clamp(30px,6vw,42px);line-height:1.1;letter-spacing:-.03em;margin:20px 0 8px}h2{font-size:22px;letter-spacing:-.01em;margin:40px 0 6px}p{margin:0 0 14px;max-width:62ch}a{color:var(--link);text-underline-offset:3px}.s{color:var(--soft);font-size:15px}
+button{font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;min-height:46px;padding:10px 20px;border-radius:99px;border:1px solid var(--line);background:var(--tint);color:var(--ink);cursor:pointer}button.go{background:#1747d6;color:#fff;border-color:#1747d6}button:disabled{opacity:.5;cursor:default}:focus-visible{outline:3px solid var(--link);outline-offset:2px}
+.pay{border-top:1px solid var(--line);padding:16px 0;display:grid;grid-template-columns:1fr auto;gap:4px 16px}.pay b{font-size:19px;font-variant-numeric:tabular-nums}.pay .amt{font-size:22px}.pay p{margin:0;overflow-wrap:anywhere}.pay .row{grid-column:1/-1;margin-top:10px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.old{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-wrap:wrap;gap:4px 16px;justify-content:space-between;align-items:center;font-size:15px}.old span{overflow-wrap:anywhere}.ok{color:var(--ok)}.no,.err{color:var(--err)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin:16px 0}label{display:block;font-weight:600;font-size:15px}input:not([type=checkbox]){display:block;width:100%;margin-top:6px;font:inherit;font-weight:400;min-height:48px;padding:8px 14px;border:1px solid var(--line);border-radius:14px;background:var(--tint);color:var(--ink)}
+.sw{display:flex;gap:12px;align-items:center;min-height:48px;font-size:17px;cursor:pointer}.sw input{width:24px;height:24px;accent-color:#1747d6;flex:none}
+</style></head><body><main>
+<a href="./">Back to RRL Finder</a><h1>Owner page</h1>
+<div id="gate"><p id="gt">Loading&hellip;</p><button class="go" id="login" hidden>Continue with Google</button></div>
+<div id="page" hidden>
+<h2 style="margin-top:28px">Payments to check</h2><p class="s">Open GCash first. Approve only if you can see the same reference number and the same amount there. A screenshot from the buyer is not proof.</p>
+<div id="wait"></div><p class="err" id="perr" role="alert"></p><button id="again">Check for new payments</button>
+<h2>Limits and prices</h2><form id="f"><label class="sw"><input type="checkbox" id="on">Turn on limits for everyone</label><p class="s" id="note"></p>
+<div class="grid"><label>Free searches<input id="freeSearches" type="number" min="0" max="100000" step="1" required></label><label>Free studies<input id="freeStudies" type="number" min="1" max="1000" step="1" required></label></div>
+<div class="grid"><label>Pack price in pesos<input id="packPrice" type="number" min="1" max="100000" step="1" required></label><label>Searches in a pack<input id="packSearches" type="number" min="1" max="100000" step="1" required></label><label>Studies in a pack<input id="packStudies" type="number" min="0" max="1000" step="1" required></label></div>
+<div class="grid"><label>Monthly price in pesos<input id="monthPrice" type="number" min="1" max="100000" step="1" required></label><label>Days in a month plan<input id="monthDays" type="number" min="1" max="366" step="1" required></label></div>
+<div class="grid"><label>Your GCash number<input id="number" inputmode="tel" maxlength="20" placeholder="09XX XXX XXXX"></label><label>Name shown on GCash<input id="name" maxlength="60" placeholder="JU*N D."></label></div>
+<p class="s">People who are logged in can see this number and name, because they need them to pay you.</p>
+<p class="err" id="ferr" role="alert"></p><div class="row"><button class="go" id="save">Save</button><span class="ok" id="saved" role="status"></span></div></form>
+<h2>Latest payments</h2><div id="old"></div></div>
+</main><script type="module">
+import {start} from './cloud.js';
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),OWNER='abendanoangelo3@gmail.com';
+const NUM={freeSearches:3,freeStudies:3,packPrice:100,packSearches:20,packStudies:10,monthPrice:650,monthDays:30},github=location.hostname.endsWith('.github.io');
+const what=b=>b.item==='pack'?`${b.searches} searches and ${b.studies} studies`:`No limit for ${b.days} days`,when=t=>new Date(t).toLocaleString('en',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),peso=n=>'\u20b1'+Number(n).toLocaleString('en');
+const why=e=>e?.m||(e?.code==='permission-denied'?'Firebase did not allow this. Check that the newest rules are published.':'That did not work. Check your internet and try again.');
+let L,me;
+async function load(){const [w,r]=await Promise.all([L.owner.waiting(),L.owner.recent()]);
+ $('wait').innerHTML=w.map(b=>`<div class="pay"><p><b>${esc(b.ref)}</b></p><b class="amt">${peso(b.amount)}</b><p class="s">${esc(b.email)}, ${when(b.at)}<br>${esc(what(b))}</p><div class="row"><button class="go" data-ok="${esc(b.ref)}">Approve</button><button data-no="${esc(b.ref)}">Not received</button></div></div>`).join('')||'<p>No payments are waiting.</p>';
+ $('old').innerHTML=r.filter(b=>b.state!=='waiting').map(b=>`<div class="old"><span>${peso(b.amount)}, ${esc(b.email)}<br><span class="s">${esc(b.ref)}, ${when(b.at)}</span></span><span class="row"><span class="${b.state==='approved'?'ok':'no'}">${b.state==='approved'?'Approved':'Not received'}</span>${b.state==='rejected'?`<button data-ok="${esc(b.ref)}">Approve after all</button>`:''}</span></div>`).join('')||'<p>None yet.</p>'}
+async function settings(){const s=await L.owner.settings(),p=s.plan||{...NUM,on:false};for(const k in NUM)$(k).value=p[k]??NUM[k];$('on').checked=!!p.on;$('number').value=s.pay?.number||'';$('name').value=s.pay?.name||'';
+ $('on').disabled=github&&!p.on;$('note').textContent=github?'Open this page on rrl-finder.web.app to turn limits on. GitHub Pages does not allow business sites.':'While this is off, searching is free for everyone and nobody can pay.'}
+document.addEventListener('click',async e=>{const b=e.target.closest('[data-ok],[data-no]');if(!b)return;const all=[...document.querySelectorAll('[data-ok],[data-no]')];$('perr').textContent='';all.forEach(x=>x.disabled=true);b.textContent='Saving\u2026';
+ try{await(b.dataset.ok?L.owner.approve(b.dataset.ok):L.owner.reject(b.dataset.no))}catch(x){$('perr').textContent=why(x)}
+ await load().catch(x=>{$('perr').textContent=why(x);all.forEach(x=>x.disabled=false)})});
+$('again').onclick=async e=>{const b=e.currentTarget;b.disabled=true;$('perr').textContent='';await load().catch(x=>$('perr').textContent=why(x));b.disabled=false};
+$('f').oninput=()=>$('saved').textContent='';
+$('f').onsubmit=async e=>{e.preventDefault();$('ferr').textContent=$('saved').textContent='';const p={on:$('on').checked},number=$('number').value.trim(),name=$('name').value.trim();for(const k in NUM)p[k]=Math.round(+$(k).value);
+ if(p.on&&(!/^(09\d{9}|\+?639\d{9})$/.test(number.replace(/[\s-]/g,''))||!name)){$('ferr').textContent='Add your GCash number and the name shown on GCash before you turn limits on.';return}
+ $('save').disabled=true;try{await L.owner.save(p,{number,name});$('saved').textContent=p.on?'Saved. Limits are on.':'Saved. Limits are off.';await settings()}catch(x){$('ferr').textContent=why(x)}$('save').disabled=false};
+async function came(u){me=u;const ok=u&&u.email===OWNER&&u.ok;$('page').hidden=!ok;$('gate').hidden=!!ok;$('login').hidden=!!ok;$('gt').textContent=u?`You are logged in as ${u.email}. This page is only for the owner's Google account.`:'Log in with the owner\u2019s Google account.';if(ok)try{await Promise.all([load(),settings()])}catch(x){$('perr').textContent=why(x)}}
+$('login').onclick=async()=>{try{await L.google()}catch(x){if(!/popup-closed|cancelled/.test(x?.code))$('gt').textContent=x?.code==='auth/popup-blocked'?'Your browser blocked the Google window. Allow pop-ups, then try again.':why(x)}};
+try{const t=await(await fetch('firebase-config.txt',{cache:'no-cache'})).text(),v=k=>(t.match(new RegExp('^\\s*["\']?'+k+'["\']?\\s*:\\s*["\']([^"\']+)["\']','m'))||[])[1],c={};for(const k of['apiKey','authDomain','projectId','appId','emulator','store'])c[k]=v(k);if(!c.apiKey)throw 0;let first=true;const q=[];L=start(c,u=>L?came(u):q.push(u),false);for(const u of q)came(u)}catch{$('gt').textContent='Login could not load. Check your internet, then reload this page.'}
+</script></body></html>

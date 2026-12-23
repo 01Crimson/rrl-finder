@@ -1,14 +1,96 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // The one account that can approve payments and change prices. It must log in with Google.
+    function owner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'abendanoangelo3@gmail.com';
+    }
+    function own(uid) { return request.auth != null && request.auth.uid == uid; }
+    function plan() { return get(/databases/$(database)/documents/settings/plan).data; }
+    function limited() {
+      return exists(/databases/$(database)/documents/settings/plan) && plan().on == true;
+    }
+
+    // Prices and limits. Everyone can see them, only the owner can change them.
+    match /settings/plan {
+      allow get: if true;
+      allow write: if owner();
+    }
+    // Where to send GCash payments. Only people who are logged in can see it.
+    match /settings/pay {
+      allow get: if request.auth != null;
+      allow write: if owner();
+    }
+
+    // How much each person has used. People can only count up. Only the owner can add more.
+    match /plans/{uid} {
+      allow read: if owner() || own(uid);
+      allow create: if owner() || (own(uid) && limited()
+        && request.resource.data.keys().hasOnly(['used', 'extra', 'slots', 'until', 'ids', 'at'])
+        && (request.resource.data.used == 0 || request.resource.data.used == 1)
+        && request.resource.data.extra == 0
+        && request.resource.data.slots == 0
+        && request.resource.data.until == timestamp.value(0)
+        && request.resource.data.at == request.time
+        && request.resource.data.ids is list
+        && request.resource.data.ids.size() <= plan().freeStudies);
+      allow update: if owner() || (own(uid) && limited()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['used', 'ids', 'at'])
+        && request.resource.data.at == request.time
+        && (request.resource.data.used == resource.data.used
+          || request.resource.data.used == resource.data.used + 1)
+        && (request.resource.data.used == resource.data.used
+          || resource.data.used < plan().freeSearches + resource.data.extra)
+        && request.resource.data.ids is list
+        && request.resource.data.ids.size() < 3000
+        && (resource.data.until > request.time
+          || request.resource.data.ids.size() <= plan().freeStudies + resource.data.slots
+          || resource.data.ids.hasAll(request.resource.data.ids)));
+    }
+
+    // Payments waiting to be checked. The GCash reference number is the name, so each one works only once.
+    match /payments/{ref} {
+      allow read: if owner() || (request.auth != null && resource.data.uid == request.auth.uid);
+      allow create: if own(request.resource.data.uid) && limited()
+        && ref.matches('^[A-Z0-9]{8,20}$')
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'item', 'amount', 'searches', 'studies', 'days', 'state', 'at'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.state == 'waiting'
+        && request.resource.data.at == request.time
+        && ((request.resource.data.item == 'pack'
+            && request.resource.data.amount == plan().packPrice
+            && request.resource.data.searches == plan().packSearches
+            && request.resource.data.studies == plan().packStudies
+            && request.resource.data.days == 0)
+          || (request.resource.data.item == 'month'
+            && request.resource.data.amount == plan().monthPrice
+            && request.resource.data.searches == 0
+            && request.resource.data.studies == 0
+            && request.resource.data.days == plan().monthDays));
+      allow update, delete: if owner();
+    }
+
     // Each person can open and change only their own studies.
     match /users/{uid}/studies/{study} {
-      allow read, delete: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if request.auth != null && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['data', 'gone', 'by', 'at'])
-        && request.resource.data.data is string
-        && request.resource.data.data.size() < 1000000
-        && request.resource.data.at == request.time;
+      function valid() {
+        return request.resource.data.keys().hasOnly(['data', 'gone', 'by', 'at'])
+          && request.resource.data.data is string
+          && request.resource.data.data.size() < 1000000
+          && request.resource.data.at == request.time;
+      }
+      // A new study needs a place in the person's plan.
+      function room() {
+        return !limited() || owner() || request.resource.data.gone == true
+          || (exists(/databases/$(database)/documents/plans/$(uid))
+            && (get(/databases/$(database)/documents/plans/$(uid)).data.until > request.time
+              || study in get(/databases/$(database)/documents/plans/$(uid)).data.ids));
+      }
+      allow read, delete: if own(uid);
+      allow create: if own(uid) && valid() && room();
+      allow update: if own(uid) && valid() && (resource.data.gone == false || room());
     }
   }
 }
