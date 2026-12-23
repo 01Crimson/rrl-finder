@@ -20,11 +20,12 @@ const Built = (() => {
   function extract(t) {
     const L = sentences(t), used = new Set(), n = Math.max(1, L.length - 1);
     const best = f => { let b = -1, v = 0; L.forEach((s, i) => { if (used.has(i)) return; const x = f(s, i / n); if (x > v) { v = x; b = i; } }); if (b < 0) return ''; used.add(b); return L[b]; };
-    const count = (s, r) => (s.match(r) || []).length;
-    const objective = best((s, p) => (CUES.objective.test(s) ? 2 : 0) + (own.test(s) ? 2 : 0) - p - (CUES.objective.test(s) || own.test(s) ? 0 : 9));
-    const gap = best((s, p) => CUES.gap.test(s) && p >= .5 ? 1 + p : 0);
-    const findings = best((s, p) => { const c = count(s, CUES.findings); return c ? Math.min(c, 4) + p + (/\d/.test(s) ? 1 : 0) : 0; });
-    const method = best((s, p) => { const c = count(s, CUES.method); return c ? Math.min(c, 4) + (p > .1 ? .5 : 0) : 0; });
+    const count = (s, r) => (s.match(r) || []).length, told = /\b(results?|findings?|found (that|to)|showed|revealed|achiev|accurac|outperform|attained|conclud|has been found)/i, did = /\b(we (used|collected|trained|conducted|surveyed|interviewed)|(was|were|is|are|been) (used|utili[sz]ed|employed|collected|trained|conducted|gathered|administered|selected|analy[sz]ed|chosen|adopted|programmed|applied)|(uses|used|using|utili[sz](ed|ing|es)|employ(ed|ing|s)|adopted) (an? |the |both )?[\w-]+|respondents|participants|questionnaires?|surveys?|interviews?|datasets?|research design|sampling)\b/i, back = /\b(can result|results? in|may (also )?be used|can be used|on the other hand|crucial|critical|has become|have become|is becoming|increasingly|growing|nowadays|traditional|current(ly)? .*(not|lack|trends)|need(s|ed)? to|challenge(s)? (of|in) )\b/i;
+    // A heading is left out when no sentence clearly belongs to it. An empty heading is better than a wrong one.
+    const goal = s => CUES.objective.test(s) && !told.test(s), objective = best((s, p) => goal(s) && (own.test(s) || /^the (study|research|paper|authors|researchers?)\b|^(the )?(aim|purpose|objective|goal|proposed|main)|\bto (address|solve|determine|develop|investigate|examine|explore|assess)\b/i.test(s)) ? 3 + (own.test(s) ? 2 : 0) + (/\b(aim|purpose|objective|goal|sought|intend)/i.test(s) ? 1 : 0) - p : 0);
+    const gap = best((s, p) => CUES.gap.test(s) && p >= .5 && !/\bto balance\b/i.test(s) ? 1 + p : 0);
+    const findings = best((s, p) => { const c = count(s, CUES.findings), sure = told.test(s) || /\d\s?%|p\s?[<=]/i.test(s); return c && sure && !(back.test(s) && !/\b(results? (?!in\b)|findings?|revealed|showed|found)/i.test(s)) && !/\b(training|testing|validation) set\b/i.test(s) ? Math.min(c, 4) + p + (/\d/.test(s) ? 1 : 0) + (/\b(results?|findings?|revealed|showed|found that)\b/i.test(s) ? 1.5 : 0) : 0; });
+    const method = best((s, p) => did.test(s) && !/\b(may (also )?be used|can be used|on the other hand|outperform|accuracy of|overfit|results? (show|reveal|indicat)|findings|despite|although|suggest)/i.test(s) ? Math.min(count(s, CUES.method), 4) + (p > .1 ? .5 : 0) + 1 : 0);
     return { objective, method, findings, gap };
   }
   const stem = w => w.toLowerCase().replace(/(ies)$/, 'y').replace(/(sses|shes|ches)$/, m => m.slice(0, -2)).replace(/([^s])s$/, '$1');

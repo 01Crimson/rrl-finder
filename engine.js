@@ -40,18 +40,52 @@ const Engine = (() => {
   const abstractOf = s => text(s).replace(/^abstract[:.\s]+/i, '').slice(0, 6000);
   const bare = d => String(d ?? '').trim().replace(/^(https?:\/\/)?(dx\.)?doi\.org\//i, '');
   const FIELDS = 'id,doi,title,publication_year,type,authorships,primary_location,biblio,abstract_inverted_index,cited_by_count,open_access';
+  // The free index rations its meaning search when busy, and gives each network a small daily allowance without a key.
+  let restUntil = 0, spent = false;
   async function openalex(path, signal) {
-    const key = cfg().openalex_key, get = () => http('https://api.openalex.org' + path + (key ? '&api_key=' + encodeURIComponent(key) : ''), { signal }); let r = await get();
-    if (r.code === 429 && path.includes('search.semantic')) { await nap(1500, signal); r = await get(); } // one meaning search a second is allowed
+    const key = cfg().openalex_key, deep = path.includes('search.semantic'), get = () => http('https://api.openalex.org' + path + (key ? '&api_key=' + encodeURIComponent(key) : ''), { signal });
+    if (deep && Date.now() < restUntil) return null;
+    let r = await get();
+    for (const wait of [1300, 2200]) {
+      if (r.code !== 429) break; const e = r.json || {}, said = String(e.message || '') + ' ' + String(e.error || '');
+      if (/budget|insufficient|exhausted|used up/i.test(said)) { spent = true; break; }
+      if (deep && /ration|heavy load/i.test(said)) { restUntil = Date.now() + Math.min(120, +e.retryAfter || 30) * 1000; break; }
+      await nap(wait, signal); r = await get();
+    }
+    if (r.code === 200) spent = false;
     return r.code === 200 ? r.json : null;
   }
+  /* ---------- where a study is from ---------- */
+  // Local means the study is really from the chosen country: led by, or mostly written by, people working there, or
+  // written by someone there about that country. One co-author abroad is not enough. The address each author gave is
+  // checked too, because the index sometimes files an address under the wrong country.
+  const CODES = 'AF AL DZ AR AM AU AT AZ BH BD BY BE BJ BT BO BA BW BR BN BG BF BI KH CM CA CL CN CO CR CI HR CU CY CZ DK EC EG SV EE ET FJ FI FR GE DE GH GR GT HT HN HK HU IS IN ID IR IQ IE IL IT JM JP JO KZ KE KW KG LA LV LB LY LT LU MO MG MW MY MV MT MU MX MD MN ME MA MZ MM NA NP NL NZ NI NG KP MK NO OM PK PS PA PG PY PE PH PL PT QA RO RU RW SA SN RS SG SK SI SO ZA KR SS ES LK SD SE CH SY TW TJ TZ TH TN TR UG UA AE GB US UY UZ VE VN YE ZM ZW'.split(' ');
+  const ALSO = { US: 'USA|U\\.S\\.A?\\.?|United States', GB: 'UK|U\\.K\\.|United Kingdom|England|Scotland|Wales', KR: 'Korea|Korean', VN: 'Viet ?nam|Vietnamese', RU: 'Russia', TR: 'Turkey|T\u00fcrkiye|Turkish', CI: 'Ivory Coast', CZ: 'Czech Republic', ID: 'Indonesian?', MY: 'Malaysian?', CN: 'China|Chinese', IN: 'India|Indian', BD: 'Bangladeshi?', NG: 'Nigerian?', TH: 'Thailand|Thai', PK: 'Pakistani?', JP: 'Japan|Japanese', SA: 'Saudi', GH: 'Ghana|Ghanaian', KE: 'Kenyan?', ET: 'Ethiopian?', IR: 'Iran|Iranian', EG: 'Egypt|Egyptian',
+    PH: 'Philippines?|Filipin[oa]s?|Pilipinas|Pilipino|Metro Manila|Manila|Luzon|Visayas|Mindanao|Cebu|Davao|Quezon City|Batangas|Cavite|Bulacan|Pampanga|Iloilo|Bicol|Zamboanga|Leyte|Bohol|Palawan|Cagayan de Oro|Baguio|Ilocos|Pangasinan|Tarlac|Nueva Ecija|Camarines|Bukidnon|Cotabato|Sultan Kudarat|Marawi|Iligan|Borongan|Negros (?:Occidental|Oriental)|Southern Negros|barangays?|DepEd' };
+  const nameOf = (() => { let d; try { d = new Intl.DisplayNames(['en'], { type: 'region' }); } catch { /* old phone */ } return c => { try { return d ? d.of(c) : c; } catch { return c; } }; })();
+  const reOf = new Map(), placeRe = c => { if (!reOf.has(c)) reOf.set(c, new RegExp('(?<![\\p{L}])(?:' + [nameOf(c).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), ALSO[c]].filter(Boolean).join('|') + ')(?![\\p{L}])', 'u')); return reOf.get(c); };
+  const elsewhere = (t, land) => CODES.filter(c => c !== land && c !== 'GE' && c !== 'JO' && placeRe(c).test(t));
+  function origin(w, land, title, abstract) {
+    const A = w.authorships || [], home = t => placeRe(land).test(t), seen = new Map(); let n = 0, first = false, inst = '', known = false;
+    A.forEach((a, i) => {
+      const raw = (a.raw_affiliation_strings || []).join('; '), cs = a.countries || [], mine = (a.institutions || []).find(x => x.country_code === land), said = elsewhere(raw, land);
+      const here = home(raw) || (cs.includes(land) && !said.length && !/^(department|ministry|bureau|office) of/i.test(mine?.display_name || ''));
+      if (cs.length || raw) known = true;
+      if (here) { n++; if (!i) first = true; if (!inst && mine && !/^(department|ministry) of/i.test(mine.display_name)) inst = mine.display_name; }
+      for (const c of here ? [land] : said.length ? said.slice(0, 1) : cs) seen.set(c, (seen.get(c) || 0) + 1);
+    });
+    const about = home(title + ' ' + abstract), abroad = elsewhere(title, land).length > 0 && !home(title);
+    if (!abroad && ((n && (first || n * 2 >= A.length || about)) || (!known && about))) return { scope: 'local', place: n ? (inst ? inst + ', ' : '') + nameOf(land) : 'The abstract names ' + nameOf(land) };
+    const list = [...seen].sort((a, b) => b[1] - a[1]).map(x => nameOf(x[0])).slice(0, 3);
+    return { scope: list.length ? 'foreign' : 'unknown', place: list.join(', ') };
+  }
   function fromAlex(w, land) {
-    const words = [], c = [], authors = [], b = w.biblio || {}, p = w.primary_location || {};
+    const words = [], authors = [], b = w.biblio || {}, p = w.primary_location || {};
     for (const [t, at] of Object.entries(w.abstract_inverted_index || {})) for (const i of at) words[i] = t;
-    for (const a of w.authorships || []) { c.push(...(a.countries || [])); const n = a.author?.display_name || a.raw_author_name; if (n) authors.push(person(n)); }
+    for (const a of w.authorships || []) { const n = a.author?.display_name || a.raw_author_name; if (n) authors.push(person(n)); }
     const f = b.first_page || '', l = b.last_page || '';
     return { title: text(w.title), authors, year: String(w.publication_year ?? ''), venue: text(p.source?.display_name), volume: b.volume || '', issue: b.issue || '', pages: f && l && f !== l ? f + '-' + l : f, doi: bare(w.doi),
-      url: p.landing_page_url || w.id || '', pdf: w.open_access?.oa_url || '', scope: c.length ? (c.includes(land) ? 'local' : 'foreign') : 'unknown', cited: w.cited_by_count || 0, abstract: abstractOf(words.filter(Boolean).join(' ')), from: 'OpenAlex', score: w.relevance_score || 0 };
+      url: p.landing_page_url || w.id || '', pdf: w.open_access?.oa_url || '', ...origin(w, land, text(w.title), abstractOf(words.filter(Boolean).join(' '))), cited: w.cited_by_count || 0, abstract: abstractOf(words.filter(Boolean).join(' ')), from: 'OpenAlex', score: w.relevance_score || 0 };
   }
   async function crossref(q, signal) { const r = await http('https://api.crossref.org' + q, { signal }); return r.code === 200 ? r.json?.message?.items || [] : null; }
   const fromCross = w => ({ title: text(w.title?.[0]), authors: (w.author || []).map(a => ({ family: text(a.family || a.name), given: text(a.given) })).filter(a => a.family), year: String(w.issued?.['date-parts']?.[0]?.[0] ?? ''), venue: text(w['container-title']?.[0]),
@@ -69,32 +103,52 @@ const Engine = (() => {
     const key = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''), seen = new Set((q.have || []).map(key));
     const take = (all, max) => { const o = []; for (const p of all) { if (o.length >= max) break; const k = key(p.title); if (!k || seen.has(k) || !p.abstract) continue; seen.add(k); o.push(p); } return o; };
     const KINDS = 'has_abstract:true,is_retracted:false,language:en%7Ctl,type:article%7Cdissertation%7Cpreprint%7Creview%7Cbook-chapter%7Cconference-paper,publication_year:' + from + '-' + to;
+    const low = w => w.toLowerCase(), stem = w => low(w).replace(/(ations?|ings?|ies|es|s|ed|y)$/, ''), list = t => (t.match(/[\p{L}\p{N}][\p{L}\p{N}+#-]*/gu) || []);
+    // Words that many titles share say little about the topic, so they do not count toward a match.
+    const DULL = /^(comparative|effects?|impacts?|influences?|relationships?|levels?|factors?|perceptions?|lived|experiences?|role|using|toward|among|different|new|proposed|system|automatic)$/i, core = kw.filter(k => !DULL.test(k)).length > 1 ? kw.filter(k => !DULL.test(k)) : kw;
+    const stems = [...new Set(core.map(stem))].filter(x => x.length > 1), okw = new Set(core.map(low)), also = /^(analysis|assessment|evaluation|development|design|system)$/i;
+    // Word pairs in the title, such as "working students", carry its real subject better than the single words do.
+    const tw = q.topic.split(/[^\p{L}\p{N}+#\- ]+/u).flatMap(part => { const w = list(part); return w.slice(1).map((x, i) => [w[i], x]); }).filter(([a, b]) => (okw.has(low(a)) || also.test(a)) && (okw.has(low(b)) || also.test(b)) && (okw.has(low(a)) || okw.has(low(b)))).map(([a, b]) => ({ said: low(a + ' ' + b), a: stem(a), b: stem(b) }));
+    // How well a paper fits, from 0 to 1: closeness in meaning, how many of the title's words it covers, and its word pairs.
+    const rate = p => {
+      const w = list(p.title + ' . ' + p.abstract).map(stem), has = new Set(w), title = new Set(list(p.title).map(stem)), hit = (set, x) => set.has(x) || (x.length > 4 && [...set].some(y => y.startsWith(x)));
+      p.words = stems.filter(x => hit(has, x)).length; p.head = stems.filter(x => hit(title, x)).length;
+      p.pairs = tw.filter(t => w.some((x, i) => x === t.a && w[i + 1] === t.b)).map(t => t.said);
+      const cov = (p.words + p.head) / (2 * stems.length), pair = tw.length ? Math.min(1, p.pairs.length / Math.min(3, tw.length)) : cov, sem = p.score ? Math.max(0, Math.min(1, (p.score - .72) / .22)) : Math.min(.8, cov * 1.1);
+      p.rank = .4 * sem + .36 * cov + .24 * pair; p.near = p.rank >= .62 ? 5 : p.rank >= .46 ? 4 : p.rank >= .31 ? 3 : p.rank >= .2 ? 2 : 1; return p;
+    };
     // 1. By meaning: the whole title is compared with every paper's title and abstract, so one shared word is not enough.
-    const meaning = async t => { const r = await openalex(`/works?per_page=50&select=${FIELDS},relevance_score&search.semantic=${encodeURIComponent(t.slice(0, 1500))}&filter=${KINDS}`, signal); return r && (r.results || []).map(w => { const p = fromAlex(w, land); p.near = p.score >= .88 ? 5 : p.score >= .82 ? 4 : p.score >= .76 ? 3 : 2; return p; }); };
-    // 2. By words, only to fill what is still missing. A paper must cover most of the title's words, not just one of them.
-    const stem = w => w.toLowerCase().replace(/(ations?|ings?|ies|es|s|ed|y)$/, ''), stems = [...new Set(kw.map(stem))].filter(x => x.length > 1);
-    const hits = t => { const w = (t.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}+#-]*/gu) || []).map(stem); return stems.filter(x => w.some(y => y === x || (x.length > 4 && y.startsWith(x)))).length; };
-    const need = Math.min(stems.length, Math.max(2, Math.ceil(stems.length * .6)));
-    const close = (list, title) => list.map(p => [hits(p.title + ' ' + p.abstract), hits(p.title), p]).filter(([h, t]) => h >= need && t >= title).sort((x, y) => y[0] + y[1] - x[0] - x[1]).map(x => x[2]);
-    const side = async local => { const r = await openalex(`/works?per_page=50&select=${FIELDS}&search=${encodeURIComponent(kw.join(' OR '))}&filter=${KINDS},authorships.countries:${local ? '' : '!'}${land}`, signal); return r && close((r.results || []).map(w => fromAlex(w, land)), Math.max(1, Math.ceil(stems.length / 4))); };
+    const meaning = async t => { const r = await openalex(`/works?per_page=50&select=${FIELDS},relevance_score&search.semantic=${encodeURIComponent(t.slice(0, 1500))}&filter=${KINDS}`, signal); return r && (r.results || []).map(w => rate(fromAlex(w, land))); };
+    // 2. By words, only to fill what is still missing. A paper must cover half of the title's words, not just one of them.
+    const need = Math.min(stems.length, Math.max(2, Math.ceil(stems.length * .5))), close = (l, head) => l.map(p => rate({ ...p, score: 0 })).filter(p => p.words >= need - (p.pairs.length && need > 2 ? 1 : 0) && p.head >= head);
+    const ask = async (local, say) => openalex(`/works?per_page=50&select=${FIELDS}&search=${encodeURIComponent(say)}&filter=${KINDS}${local == null ? '' : `,authorships.countries:${local ? '' : '!'}${land}`}`, signal);
+    // The index limits searches that join many words, so ask for the title's main phrase with a few key words, then for the key words alone.
+    const others = t => core.filter(k => !t.said.split(' ').includes(low(k))).slice(0, 3), phrase = t => `"${t.said}"` + (others(t).length ? ` AND (${others(t).join(' OR ')})` : '');
+    const read = (r, head) => close((r?.results || []).map(w => fromAlex(w, land)), head);
+    const side = async local => { const head = Math.max(1, Math.ceil(stems.length / 4)), r = tw[0] ? await ask(local, phrase(tw[0])) : null; let l = read(r, head); if (l.length >= n) return l; const s = await ask(local, core.slice(0, 5).join(' OR ')); return r || s ? [...l, ...read(s, head)] : null; };
 
     const topic = q.topic.replace(/\s+/g, ' ').trim(), about = kw.length < 5 && q.aim?.trim() ? topic + '. ' + q.aim.trim().slice(0, 600) : topic, wantL = q.mix !== 'foreign', wantF = q.mix !== 'local';
-    let place = ''; try { place = new Intl.DisplayNames(['en'], { type: 'region' }).of(land); } catch { /* the first search is enough */ }
-    const [M1, M2] = await Promise.all([meaning(about), wantL && place ? nap(1150, signal).then(() => meaning(about + ', ' + place)) : null]);
-    const pool = [...(M1 || []), ...(M2 || [])].sort((x, y) => y.score - x.score);
-    let L = pool.filter(p => p.scope === 'local'), F = pool.filter(p => p.scope !== 'local'), down = !M1 && !M2;
-    const half = q.mix === 'both' ? Math.ceil(n / 2) : n, fresh = list => new Set(list.filter(p => p.abstract).map(p => key(p.title)).filter(k => k && !seen.has(k))).size;
-    const [L2, F2] = await Promise.all([wantL && fresh(L) < half ? side(true) : [], wantF && fresh(F) < n ? side(false) : []]);
+    const [M1, M2] = await Promise.all([meaning(about), wantL ? nap(1150, signal).then(() => meaning(about + ', ' + nameOf(land))) : null]);
+    const pool = [...(M1 || []), ...(M2 || [])], down = !M1 && !M2, best = l => l.sort((x, y) => y.rank - x.rank), of = l => best(pool.filter(p => (p.scope === 'local') === l && p.near > 1));
+    const half = q.mix === 'both' ? Math.ceil(n / 2) : n, fresh = l => new Set(l.filter(p => p.abstract).map(p => key(p.title)).filter(k => k && !seen.has(k))).size;
+    // 3. If the closest papers leave out a word pair from the title, look for papers that do say it.
+    const top = best([...pool]).slice(0, 12), gone = top.length && kw.length > 2 ? tw.find(t => !top.some(p => p.pairs.includes(t.said))) : null, rest = gone ? others(gone) : [];
+    const [L2, F2, X] = await Promise.all([wantL && fresh(of(true)) < half ? side(true) : [], wantF && fresh(of(false)) < n ? nap(250, signal).then(() => side(false)) : [], gone && rest.length ? nap(500, signal).then(() => ask(null, phrase(gone))).then(r => read(r, 1)) : []]);
     if (down && (!L2 || !F2)) {
       const c = await crossref(`/works?rows=40&query.bibliographic=${encodeURIComponent(topic)}&filter=has-abstract:true,from-pub-date:${from},until-pub-date:${to}`, signal);
       if (!c) throw new Fail('The paper databases did not answer. Check your internet connection, then try again.');
-      return { papers: take(close(c.map(fromCross), 0), n), keywords: kw, note: 'OpenAlex did not answer, so these came from Crossref, which does not say if a study is local or foreign. Set the origin with Edit.' };
+      return { papers: take(best(close(c.map(fromCross), 0)), n), keywords: kw, note: (spent ? 'The free OpenAlex searches for today on this network are used up. Add a free OpenAlex key in Settings to get your own. ' : 'OpenAlex did not answer. ') + 'These came from Crossref, which does not say if a study is local or foreign. Set the origin with Edit.' };
     }
-    L.push(...(L2 || [])); F.push(...(F2 || []));
-    const a = wantL ? take(L, half) : [], b = wantF ? take(F, n - a.length) : [], few = q.mix === 'both' && a.length < half ? a.length : -1;
+    pool.push(...(X || []), ...(L2 || []), ...(F2 || []));
+    const L = of(true), F = of(false), a = wantL ? take(L, half) : [], b = wantF ? take(F, n - a.length) : [], few = q.mix === 'both' && a.length < half ? a.length : -1;
     if (q.mix === 'both' && a.length + b.length < n) a.push(...take(L, n - a.length - b.length));
-    const all = a.length + b.length, note = all && all < n ? `Only ${all} ${all === 1 ? 'paper was' : 'papers were'} close to your topic, so unrelated ones were left out. A wider year range may find more.` : all && few >= 0 ? (few ? `Only ${few} local ${few === 1 ? 'study was' : 'studies were'} close to your topic.` : 'No local study was close to your topic.') : '';
-    return { papers: await polish([...a, ...b], signal), keywords: kw, note };
+    const all = a.length + b.length, says = [];
+    if (all && all < n) says.push(`Only ${all} ${all === 1 ? 'paper was' : 'papers were'} close to your topic, so unrelated ones were left out. A wider year range may find more.`);
+    else if (all && few >= 0) says.push(few ? `Only ${few} local ${few === 1 ? 'study was' : 'studies were'} close to your topic.` : 'No local study was close to your topic.');
+    if (gone && all && ![...a, ...b].some(p => p.pairs.includes(gone.said))) says.push(`None of them says \u201c${gone.said}\u201d. Try searching those words on their own.`);
+    // Papers already in the study get their origin and match checked again.
+    const old = new Set((q.have || []).map(key)), again = pool.filter(p => old.has(key(p.title))).map(p => ({ title: p.title, doi: p.doi, scope: p.scope, place: p.place, near: p.near, rank: p.rank }));
+    return { papers: await polish(best([...a, ...b]), signal), keywords: kw, note: says.join(' '), again };
   }
   async function lookup({ doi: s, land }, signal) {
     const m = String(s).match(/10\.\d{4,9}\/[^\s"<>]+/); if (!m) throw new Fail('That does not look like a DOI. A DOI starts with 10. and has a slash, like 10.1016/j.ecoinf.2020.101182.');
